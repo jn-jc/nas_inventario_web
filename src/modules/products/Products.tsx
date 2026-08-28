@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Building2, Camera, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Building2, Camera, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { api } from "../../shared/api/client";
-import type { Category, Product, Store } from "../../shared/types";
+import type { Category, Product, ProductVariant, Store } from "../../shared/types";
 import { useActiveStoreId } from "../../hooks/useActiveStoreId";
 import { formatMoney, parseMoney } from "../../utils/money";
 import { BarcodeScannerModal } from "../../shared/components/BarcodeScannerModal";
@@ -10,6 +10,9 @@ import { Modal, ModalActions } from "../../shared/components/Modal";
 import { MoneyInput } from "../../shared/components/MoneyInput";
 import { useAppStore } from "../../store/app.store";
 import { isAdmin } from "../../utils/permissions";
+
+type VariantForm = { id?: number; name: string; sku: string; costPriceOverride: string | number; salePriceOverride: string | number; currentStock: number | string; minStock: number | string };
+const blankVariant = (): VariantForm => ({ name: "", sku: "", costPriceOverride: "", salePriceOverride: "", currentStock: 0, minStock: 0 });
 
 export function Products() {
   const storeId = useActiveStoreId();
@@ -22,83 +25,36 @@ export function Products() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const load = () => {
-    setLoading(true);
-    api(`/products?search=${encodeURIComponent(search)}${storeId ? `&storeId=${storeId}` : ""}`)
-      .then(setItems)
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    const timer = setTimeout(load, 200);
-    return () => clearTimeout(timer);
-  }, [search, storeId]);
-
-  useEffect(() => {
-    api("/stores").then(setStores).catch(() => setStores([]));
-  }, []);
-
-  async function remove(product: Product) {
-    if (!window.confirm(`¿Eliminar ${product.name}? El producto quedará inactivo y conservará su historial.`)) return;
-    try {
-      await api(`/products/${product.id}`, { method: "DELETE" });
-      load();
-    } catch (error: any) {
-      window.alert(error.message);
-    }
-  }
-
+  const load = () => { setLoading(true); api(`/products?search=${encodeURIComponent(search)}${storeId ? `&storeId=${storeId}` : ""}`).then(setItems).finally(() => setLoading(false)); };
+  useEffect(() => { const timer = setTimeout(load, 200); return () => clearTimeout(timer); }, [search, storeId]);
+  useEffect(() => { api("/stores").then(setStores).catch(() => setStores([])); }, []);
+  async function remove(product: Product) { if (!window.confirm(`¿Eliminar ${product.name}? El producto quedará inactivo y conservará su historial.`)) return; try { await api(`/products/${product.id}`, { method: "DELETE" }); load(); } catch (error: any) { window.alert(error.message); } }
+  const newProduct = { id: 0, name: "", categoryId: 0, brandName: "", costPrice: 0, salePrice: 0, currentStock: 0, minStock: 0, isActive: true, storeId: storeId || 0, variants: [] } as Product;
   return <>
-    <PageTitle title="Productos" eyebrow="CATÁLOGO BASE" action={<button className="button primary" onClick={() => setSelected({ id: 0, sku: "", name: "", categoryId: 0, brandName: "", costPrice: 0, salePrice: 0, currentStock: 0, minStock: 0, isActive: true, storeId: storeId || 0 })}><Plus size={17} /> Nuevo producto</button>} />
-    <div className="toolbar">
-      <div className="search"><Search size={17} /><input placeholder="Buscar por nombre, SKU o categoría" value={search} onChange={(event) => { setSearch(event.target.value); setScannedSku(""); }} /><button type="button" className="scan-trigger" onClick={() => setScannerOpen(true)} aria-label="Buscar por código de barras" title="Buscar por código de barras"><Camera size={17} /></button></div>
-       <label className="store-selector"><Building2 size={15} /><span>Tienda</span><select value={storeId || ""} onChange={(event) => setActiveStoreId(Number(event.target.value))}>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label>
-      <span className="result-count">{items.length} productos activos</span>
-    </div>
+    <PageTitle title="Productos" eyebrow="CATÁLOGO BASE" action={<button className="button primary" onClick={() => setSelected(newProduct)}><Plus size={17} /> Nuevo producto</button>} />
+    <div className="toolbar"><div className="search"><Search size={17} /><input placeholder="Buscar por nombre, SKU o categoría" value={search} onChange={(event) => { setSearch(event.target.value); setScannedSku(""); }} /><button type="button" className="scan-trigger" onClick={() => setScannerOpen(true)} aria-label="Buscar por código de barras"><Camera size={17} /></button></div><label className="store-selector"><Building2 size={15} /><span>Tienda</span><select value={storeId || ""} onChange={(event) => setActiveStoreId(Number(event.target.value))}>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label><span className="result-count">{items.length} productos activos</span></div>
     {scannedSku && !loading && !items.length && <div className="scan-notice">No encontramos un producto con el código <b className="mono">{scannedSku}</b>.</div>}
-    <div className="table-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Proveedor</th><th>Stock</th><th>Precio costo</th><th>Precio venta</th><th>Margen</th><th>Acciones</th></tr></thead><tbody>
-      {loading ? <tr><td colSpan={8}><Loading /></td></tr> : items.map((product) => {
-        const cost = Number(product.costPrice);
-        const sale = Number(product.salePrice);
-        const margin = cost > 0 ? ((sale - cost) / cost) * 100 : 0;
-        return <tr key={product.id}><td><b>{product.name}</b><small className="subline mono">{product.sku}</small></td><td>{product.category?.name || "Sin categoría"}</td><td>{product.supplier?.name || "Sin proveedor"}</td><td><span className={product.currentStock <= product.minStock ? "stock low" : "stock"}>{product.currentStock}</span></td><td className="mono">{formatMoney(cost)}</td><td className="mono">{formatMoney(sale)}</td><td className={margin > 0 ? "margin-positive mono" : "margin-zero mono"}>{margin.toFixed(0)}%</td><td><div className="row-actions"><button className="table-action" onClick={() => setSelected(product)}><Pencil size={13} /> Editar</button>{canDelete && <button className="table-action danger" onClick={() => remove(product)}><Trash2 size={13} /> Eliminar</button>}</div></td></tr>;
-      })}
-    </tbody></table>{!loading && !items.length && <Empty title="No hay productos" text="Agrega un producto o cambia la búsqueda." />}</div>
+    <div className="table-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Variantes</th><th>Stock total</th><th>Precio venta</th><th>Acciones</th></tr></thead><tbody>{loading ? <tr><td colSpan={6}><Loading /></td></tr> : items.map((product) => <tr key={product.id}><td><b>{product.name}</b>{product.brandName && <small className="subline">{product.brandName}</small>}{product.sku && <small className="subline mono">{product.sku}</small>}</td><td>{product.category?.name || "Sin categoría"}</td><td>{product.variants?.length ? <span className="variant-count">{product.variants.length} {product.variants.length === 1 ? "variante" : "variantes"}</span> : "Único"}</td><td><span className={product.currentStock <= product.minStock ? "stock low" : "stock"}>{product.currentStock}</span></td><td className="mono">{formatMoney(product.salePrice)}</td><td><div className="row-actions"><button className="table-action" onClick={() => setSelected(product)}><Pencil size={13} /> Editar</button>{canDelete && <button className="table-action danger" onClick={() => remove(product)}><Trash2 size={13} /> Eliminar</button>}</div></td></tr>)}</tbody></table>{!loading && !items.length && <Empty title="No hay productos" text="Agrega un producto y sus variantes en una sola ficha." />}</div>
     {selected && <ProductModal product={selected.id ? selected : undefined} close={() => setSelected(null)} done={() => { setSelected(null); load(); }} />}
+    {scannerOpen && <BarcodeScannerModal close={() => setScannerOpen(false)} onDetected={(value) => { setSearch(value); setScannedSku(value); setScannerOpen(false); }} />}
   </>;
 }
 
 export function ProductModal({ product, close, done }: { product?: Product; close: () => void; done: () => void }) {
   const activeStoreId = useActiveStoreId();
-  const [form, setForm] = useState<any>(product ? { ...product, categoryId: product.categoryId || "", supplierId: product.supplierId || "", storeId: product.storeId || "" } : { sku: "", name: "", categoryId: "", brandName: "", costPrice: 0, salePrice: 0, currentStock: 0, minStock: 0, supplierId: "", storeId: activeStoreId || "" });
-  const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [stores, setStores] = useState<Store[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [error, setError] = useState("");
-  const [scannerOpen, setScannerOpen] = useState(false);
-
-  useEffect(() => {
-    api("/suppliers").then(setSuppliers).catch(() => setSuppliers([]));
-    api("/stores").then(setStores).catch(() => setStores([]));
-    api("/categories").then(setCategories).catch(() => setCategories([]));
-  }, []);
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    try {
-      const body = { sku: form.sku, name: form.name, categoryId: +form.categoryId, brandName: form.brandName || undefined, costPrice: parseMoney(form.costPrice), salePrice: parseMoney(form.salePrice), currentStock: +form.currentStock, minStock: +form.minStock, supplierId: form.supplierId ? +form.supplierId : null, storeId: +form.storeId };
-      if (!body.storeId) throw new Error("Selecciona una tienda");
-      if (!body.categoryId) throw new Error("Selecciona una categoría");
-      if (body.costPrice === null || body.salePrice === null) throw new Error("Escribe un costo y un precio de venta válidos");
-      await api(product ? `/products/${product.id}` : "/products", { method: product ? "PATCH" : "POST", body: JSON.stringify(body) });
-      done();
-    } catch (err: any) {
-      setError(err.message);
-    }
-  }
-
-  const field = (key: string, label: string, required = false) => <label>{label}<input required={required} value={form[key] || ""} onChange={(event) => setForm({ ...form, [key]: event.target.value })} /></label>;
-
-  return <><Modal title={product ? "Editar producto" : "Nuevo producto"} close={close}><form onSubmit={save} className="modal-form"><div className="form-grid"><label>SKU<div className="field-with-action"><input required value={form.sku} onChange={(event) => setForm({ ...form, sku: event.target.value })} />{!product && <button type="button" className="scan-trigger field-scan" onClick={() => setScannerOpen(true)} aria-label="Leer SKU con la cámara" title="Leer SKU con la cámara"><Camera size={17} /></button>}</div></label>{field("name", "Nombre", true)}<label>Categoría<select required value={form.categoryId || ""} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}><option value="">Selecciona una categoría</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>{field("brandName", "Marca")}<label>Proveedor<select value={form.supplierId || ""} onChange={(event) => setForm({ ...form, supplierId: event.target.value })}><option value="">Sin proveedor</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label><label>Tienda<select required value={form.storeId || ""} onChange={(event) => setForm({ ...form, storeId: event.target.value })}><option value="">Selecciona una tienda</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label><MoneyInput label="Costo" value={form.costPrice} onChange={(value) => setForm({ ...form, costPrice: value })} /><MoneyInput label="Precio de venta" value={form.salePrice} onChange={(value) => setForm({ ...form, salePrice: value })} /><label>Stock actual<input type="number" min="0" step="1" value={form.currentStock} onChange={(event) => setForm({ ...form, currentStock: event.target.value })} /></label><label>Stock mínimo<input type="number" min="0" step="1" value={form.minStock} onChange={(event) => setForm({ ...form, minStock: event.target.value })} /></label></div>{error && <div className="form-error">{error}</div>}<ModalActions close={close} /></form></Modal>{scannerOpen && <BarcodeScannerModal close={() => setScannerOpen(false)} onDetected={(value) => { setForm({ ...form, sku: value }); setScannerOpen(false); }} />}</>;
+  const [form, setForm] = useState<any>(product ? { ...product, categoryId: product.categoryId || "", supplierId: product.supplierId || "", storeId: product.storeId || "" } : { name: "", categoryId: "", brandName: "", costPrice: "", salePrice: "", supplierId: "", storeId: activeStoreId || "" });
+  const [variants, setVariants] = useState<VariantForm[]>(() => product?.variants?.length ? product.variants.map((variant) => ({ ...variant, costPriceOverride: variant.costPriceOverride ?? "", salePriceOverride: variant.salePriceOverride ?? "" })) : product ? [{ name: "Único", sku: product.sku || "", costPriceOverride: "", salePriceOverride: "", currentStock: product.currentStock, minStock: product.minStock }] : [blankVariant()]);
+  const [suppliers, setSuppliers] = useState<any[]>([]); const [stores, setStores] = useState<Store[]>([]); const [categories, setCategories] = useState<Category[]>([]); const [error, setError] = useState(""); const [scannerIndex, setScannerIndex] = useState<number | null>(null);
+  useEffect(() => { Promise.all([api("/suppliers"), api("/stores"), api("/categories")]).then(([suppliersData, storesData, categoriesData]) => { setSuppliers(suppliersData); setStores(storesData); setCategories(categoriesData); }).catch(() => setError("No se pudieron cargar las opciones del formulario")); }, []);
+  const updateVariant = (index: number, key: keyof VariantForm, value: string | number) => setVariants((current) => current.map((variant, itemIndex) => itemIndex === index ? { ...variant, [key]: value } : variant));
+  async function save(event: FormEvent) { event.preventDefault(); setError(""); try {
+    if (!form.storeId) throw new Error("Selecciona una tienda"); if (!form.categoryId) throw new Error("Selecciona una categoría"); if (!variants.length) throw new Error("Agrega al menos una variante");
+    const cleanVariants = variants.map((variant) => { if (!variant.name.trim() || !variant.sku.trim()) throw new Error("Completa el nombre y SKU de cada variante"); return { id: variant.id, name: variant.name.trim(), sku: variant.sku.trim(), costPriceOverride: variant.costPriceOverride === "" ? null : parseMoney(variant.costPriceOverride), salePriceOverride: variant.salePriceOverride === "" ? null : parseMoney(variant.salePriceOverride), currentStock: +variant.currentStock, minStock: +variant.minStock }; });
+    const body = { name: form.name, categoryId: +form.categoryId, brandName: form.brandName || undefined, costPrice: parseMoney(form.costPrice), salePrice: parseMoney(form.salePrice), supplierId: form.supplierId ? +form.supplierId : null, storeId: +form.storeId, variants: cleanVariants };
+    if (!body.name.trim()) throw new Error("Escribe un nombre"); if (body.costPrice === null || body.salePrice === null) throw new Error("Escribe un costo y un precio de venta válidos");
+    await api(product ? `/products/${product.id}` : "/products", { method: product ? "PATCH" : "POST", body: JSON.stringify(body) }); done();
+  } catch (err: any) { setError(err.message); } }
+  const baseSale = parseMoney(form.salePrice); const baseCost = parseMoney(form.costPrice);
+  return <><Modal title={product ? "Editar producto" : "Nuevo producto"} close={close}><form onSubmit={save} className="modal-form"><div className="form-grid"><label>Nombre<input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label><label>Categoría<select required value={form.categoryId || ""} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}><option value="">Selecciona una categoría</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label><label>Marca<input value={form.brandName || ""} onChange={(event) => setForm({ ...form, brandName: event.target.value })} /></label><label>Proveedor<select value={form.supplierId || ""} onChange={(event) => setForm({ ...form, supplierId: event.target.value })}><option value="">Sin proveedor</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label><label>Tienda<select required value={form.storeId || ""} onChange={(event) => setForm({ ...form, storeId: event.target.value })}><option value="">Selecciona una tienda</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label><MoneyInput label="Costo base" value={form.costPrice} onChange={(value) => setForm({ ...form, costPrice: value })} /><MoneyInput label="Precio de venta base" value={form.salePrice} onChange={(value) => setForm({ ...form, salePrice: value })} /></div>
+    <div className="variant-section"><div className="variant-section-head"><div><p className="eyebrow">DETALLE DE EXISTENCIAS</p><h3>Tonos y variantes</h3><p>El SKU identifica cada variante. Los precios vacíos heredan el valor base.</p></div><button type="button" className="button" onClick={() => setVariants([...variants, blankVariant()])}><Plus size={15} /> Agregar variante</button></div>{variants.map((variant, index) => <div className="variant-editor" key={variant.id || index}><div className="variant-editor-title"><span>{String(index + 1).padStart(2, "0")}</span><b>Variante {index + 1}</b>{variants.length > 1 && <button type="button" className="icon-button" onClick={() => setVariants(variants.filter((_, itemIndex) => itemIndex !== index))} aria-label="Quitar variante"><X size={15} /></button>}</div><div className="form-grid variant-grid"><label>Nombre o tono<input required value={variant.name} placeholder="Ej. Tono 2" onChange={(event) => updateVariant(index, "name", event.target.value)} /></label><label>SKU<div className="field-with-action"><input required value={variant.sku} placeholder="Código único" onChange={(event) => updateVariant(index, "sku", event.target.value)} /><button type="button" className="scan-trigger field-scan" onClick={() => setScannerIndex(index)} aria-label="Leer SKU"><Camera size={17} /></button></div></label><label>Stock actual<input type="number" min="0" step="1" value={variant.currentStock} onChange={(event) => updateVariant(index, "currentStock", event.target.value)} /></label><label>Stock mínimo<input type="number" min="0" step="1" value={variant.minStock} onChange={(event) => updateVariant(index, "minStock", event.target.value)} /></label><div className="variant-price"><MoneyInput label="Costo" value={variant.costPriceOverride} onChange={(value) => updateVariant(index, "costPriceOverride", value)} /><small>{variant.costPriceOverride === "" ? `Heredado: ${formatMoney(baseCost || 0)}` : "Precio personalizado"}</small></div><div className="variant-price"><MoneyInput label="Precio de venta" value={variant.salePriceOverride} onChange={(value) => updateVariant(index, "salePriceOverride", value)} /><small>{variant.salePriceOverride === "" ? `Heredado: ${formatMoney(baseSale || 0)}` : "Precio personalizado"}</small></div></div></div>)}</div>{error && <div className="form-error">{error}</div>}<ModalActions close={close} /></form></Modal>{scannerIndex !== null && <BarcodeScannerModal close={() => setScannerIndex(null)} onDetected={(value) => { updateVariant(scannerIndex, "sku", value); setScannerIndex(null); }} />}</>;
 }

@@ -1,6 +1,6 @@
 export type Product = {
   id: number;
-  sku: string;
+  sku?: string | null;
   name: string;
   categoryId: number;
   category?: { id: number; name: string } | null;
@@ -14,7 +14,9 @@ export type Product = {
   supplier?: { name: string };
   storeId: number;
   store?: { name: string };
+  variants?: ProductVariant[];
 };
+export type ProductVariant = { id: number; productId: number; name: string; sku: string; costPriceOverride?: string | number | null; salePriceOverride?: string | number | null; currentStock: number; minStock: number; isActive: boolean };
 export type Category = { id: number; name: string; slug: string; isActive: boolean; _count?: { products: number } };
 export type Movement = {
   id: number;
@@ -22,7 +24,8 @@ export type Movement = {
   reason: string;
   quantity: number;
   createdAt: string;
-  product: { name: string; sku: string };
+  product: { name: string; sku?: string | null };
+  variant?: { name: string; sku: string } | null;
 };
 export type Store = {
   id: number;
